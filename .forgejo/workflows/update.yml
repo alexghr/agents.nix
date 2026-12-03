@@ -29,7 +29,7 @@ jobs:
             --out-link "$RUNNER_TEMP/agents-nodejs"
           echo "$RUNNER_TEMP/agents-nodejs/bin" >> "$GITHUB_PATH"
 
-      - name: Check npm and update agent lockfiles
+      - name: Update agent versions and lockfiles
         id: versions
         shell: bash
         run: |
@@ -82,6 +82,12 @@ jobs:
               fi
             fi
           done
+
+          node .github/scripts/update-antigravity-manifest.mjs
+          if ! git diff --quiet -- antigravity/manifest.json; then
+            update=true
+          fi
+
           echo "update=$update" >> "$GITHUB_OUTPUT"
           echo "pi_update=$pi_update" >> "$GITHUB_OUTPUT"
 
@@ -104,10 +110,15 @@ jobs:
           set -euo pipefail
 
           nix flake check --impure --all-systems --no-build
-          for agent in codex claude pi; do
-            agent_out=$(nix build ".#$agent" --impure --no-link --print-out-paths --print-build-logs)
-            "$agent_out/bin/$agent" --version
-          done
+          smoke_test() {
+            local attr="$1" binary="$2" out
+            out=$(nix build ".#$attr" --impure --no-link --print-out-paths --print-build-logs)
+            "$out/bin/$binary" --version
+          }
+          smoke_test antigravity agy
+          smoke_test claude claude
+          smoke_test codex codex
+          smoke_test pi pi
 
       - name: Commit and push update
         if: steps.versions.outputs.update == 'true'
@@ -118,6 +129,7 @@ jobs:
           git config user.name "forgejo-actions[bot]"
           git config user.email "forgejo-actions@forge.alexghr.me"
           git add \
+            antigravity/manifest.json \
             codex/package.json \
             codex/package-lock.json \
             claude/package.json \

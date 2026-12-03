@@ -16,11 +16,12 @@
     packages = forAllSystems (
       system: let
         pkgs = import nixpkgs {inherit system;};
+        antigravity = pkgs.callPackage ./antigravity {};
         claude = pkgs.callPackage ./claude {};
         codex = pkgs.callPackage ./codex {};
         pi = pkgs.callPackage ./pi {};
       in {
-        inherit claude codex pi;
+        inherit antigravity claude codex pi;
         default = codex;
       }
     );
