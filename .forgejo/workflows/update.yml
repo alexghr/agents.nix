@@ -14,12 +14,13 @@ jobs:
     runs-on: nix
     steps:
       - name: Check out main
-        uses: https://github.com/actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: https://data.forgejo.org/actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           ref: main
-          github-server-url: ${{ forgejo.server_url }}
-          token: ${{ forgejo.token }}
+          ssh-key: ${{ secrets.SSH_SIGNING_KEY }}
+          ssh-user: forgejo
+          ssh-known-hosts: forge.alexghr.me ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKyf9c+3WI1bIG0w1o83UCSE4lbhpUEqahjZUPTJKgoL
 
       - name: Set up Node.js from the locked nixpkgs
         shell: bash
@@ -122,12 +123,36 @@ jobs:
 
       - name: Commit and push update
         if: steps.versions.outputs.update == 'true'
+        env:
+          SSH_SIGNING_KEY: ${{ secrets.SSH_SIGNING_KEY }}
         shell: bash
         run: |
           set -euo pipefail
 
-          git config user.name "forgejo-actions[bot]"
-          git config user.email "forgejo-actions@forge.alexghr.me"
+          if [[ -z "${SSH_SIGNING_KEY:-}" ]]; then
+            printf 'SSH_SIGNING_KEY secret is not configured; cannot sign or push commit.\n' >&2
+            exit 1
+          fi
+
+          signing_key=""
+          cleanup() {
+            rm -f "$signing_key"
+            git config --unset user.signingkey 2>/dev/null || true
+            git config --unset commit.gpgsign 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          signing_key="$(umask 077 && mktemp "${RUNNER_TEMP:-/tmp}/ssh-signing-key.XXXXXX")"
+          key_data="${SSH_SIGNING_KEY//$'\r'/}"
+          printf '%s\n' "${key_data%$'\n'}" > "$signing_key"
+          ssh-keygen -y -P "" -f "$signing_key" >/dev/null
+
+          git config user.name "alexghr-bot"
+          git config user.email "108928829+alexghr-bot@users.noreply.github.com"
+          git config gpg.format ssh
+          git config user.signingkey "$signing_key"
+          git config commit.gpgsign true
+
           git add \
             antigravity/manifest.json \
             codex/package.json \
