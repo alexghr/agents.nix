@@ -18,9 +18,8 @@ jobs:
         with:
           fetch-depth: 0
           ref: main
-          ssh-key: ${{ secrets.SSH_SIGNING_KEY }}
-          ssh-user: forgejo
-          ssh-known-hosts: forge.alexghr.me ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKyf9c+3WI1bIG0w1o83UCSE4lbhpUEqahjZUPTJKgoL
+          github-server-url: ${{ forgejo.server_url }}
+          token: ${{ forgejo.token }}
 
       - name: Set up Node.js from the locked nixpkgs
         shell: bash
@@ -130,13 +129,14 @@ jobs:
           set -euo pipefail
 
           if [[ -z "${SSH_SIGNING_KEY:-}" ]]; then
-            printf 'SSH_SIGNING_KEY secret is not configured; cannot sign or push commit.\n' >&2
+            printf 'SSH_SIGNING_KEY secret is not configured; cannot sign commit.\n' >&2
             exit 1
           fi
 
           signing_key=""
           cleanup() {
             rm -f "$signing_key"
+            git config --unset gpg.format 2>/dev/null || true
             git config --unset user.signingkey 2>/dev/null || true
             git config --unset commit.gpgsign 2>/dev/null || true
           }
