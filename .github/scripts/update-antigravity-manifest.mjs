@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 
 const manifestUrl =
   "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests";
-const platforms = ["darwin_arm64", "linux_arm64_musl", "linux_amd64_musl"];
+const platforms = ["darwin_arm64", "linux_arm64", "linux_amd64"];
 const manifestPath = new URL("../../antigravity/manifest.json", import.meta.url);
 
 const hexToSri = (sha512) => `sha512-${Buffer.from(sha512, "hex").toString("base64")}`;

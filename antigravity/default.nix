@@ -1,14 +1,16 @@
 {
+  autoPatchelfHook,
   fetchurl,
   lib,
   makeBinaryWrapper,
+  stdenv,
   stdenvNoCC,
 }: let
   manifest = builtins.fromJSON (builtins.readFile ./manifest.json);
   platformBySystem = {
     aarch64-darwin = "darwin_arm64";
-    aarch64-linux = "linux_arm64_musl";
-    x86_64-linux = "linux_amd64_musl";
+    aarch64-linux = "linux_arm64";
+    x86_64-linux = "linux_amd64";
   };
   platform =
     platformBySystem.${stdenvNoCC.hostPlatform.system}
@@ -30,7 +32,13 @@ in
     # Preserve upstream binaries and their signatures.
     dontStrip = true;
 
-    nativeBuildInputs = [makeBinaryWrapper];
+    nativeBuildInputs =
+      [makeBinaryWrapper]
+      ++ lib.optionals stdenvNoCC.hostPlatform.isLinux [autoPatchelfHook];
+
+    buildInputs = lib.optionals stdenvNoCC.hostPlatform.isLinux [
+      stdenv.cc.cc.lib
+    ];
 
     installPhase = ''
       runHook preInstall
