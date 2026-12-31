@@ -24,40 +24,62 @@ jobs:
 
           nix flake check --impure --all-systems --no-build
 
-          paths_file="${RUNNER_TEMP:-/tmp}/attic-paths.txt"
-          : > "$paths_file"
+          public_paths_file="${RUNNER_TEMP:-/tmp}/attic-public-paths.txt"
+          private_paths_file="${RUNNER_TEMP:-/tmp}/attic-private-paths.txt"
+          : > "$public_paths_file"
+          : > "$private_paths_file"
 
           smoke_test() {
-            local attr="$1" binary="$2" out
-            out=$(nix build ".#$attr" --impure --no-link --print-out-paths --print-build-logs)
-            printf '%s\n' "$out" >> "$paths_file"
+            local attr="$1" binary="$2" target="${3:-private}" out
+            case "$target" in
+              public)
+                out=$(env -u NIXPKGS_ALLOW_UNFREE nix build ".#$attr" --no-link --print-out-paths --print-build-logs)
+                ;;
+              private)
+                out=$(nix build ".#$attr" --impure --no-link --print-out-paths --print-build-logs)
+                ;;
+              *)
+                printf 'Unknown smoke_test cache target: %s\n' "$target" >&2
+                return 1
+                ;;
+            esac
+
             "$out/bin/$binary" --version
+
+            if [[ "$target" == "public" ]]; then
+              printf '%s\n' "$out" >> "$public_paths_file"
+            else
+              printf '%s\n' "$out" >> "$private_paths_file"
+            fi
           }
 
-          smoke_test antigravity agy
-          smoke_test claude claude
-          smoke_test codex codex
-          smoke_test pi pi
+          # Route unfree/non-redistributable outputs to the private cache and
+          # redistributable outputs to the public cache.
+          smoke_test antigravity agy private
+          smoke_test claude claude private
+          smoke_test codex codex public
+          smoke_test pi pi public
 
-          printf 'paths_file=%s\n' "$paths_file" >> "$GITHUB_OUTPUT"
+          printf 'public_paths_file=%s\n' "$public_paths_file" >> "$GITHUB_OUTPUT"
+          printf 'private_paths_file=%s\n' "$private_paths_file" >> "$GITHUB_OUTPUT"
 
-      - name: Push build outputs to Attic
+      - name: Push redistributable outputs to Attic (main)
         if: ${{ (forgejo.event_name == 'push' || forgejo.event_name == 'workflow_dispatch') && forgejo.ref == 'refs/heads/main' }}
         shell: bash
         env:
           ATTIC_TOKEN: ${{ secrets.ATTIC_TOKEN }}
-          PATHS_FILE: ${{ steps.build.outputs.paths_file }}
+          PATHS_FILE: ${{ steps.build.outputs.public_paths_file }}
         run: |
           set -euo pipefail
 
           if [[ -z "${ATTIC_TOKEN:-}" ]]; then
-            printf 'ATTIC_TOKEN not set; skipping Attic push.\n'
+            printf 'ATTIC_TOKEN not set; skipping Attic main push.\n'
             exit 0
           fi
 
           mapfile -t out_paths < "$PATHS_FILE"
           if [[ "${#out_paths[@]}" -eq 0 ]]; then
-            printf 'No built store paths recorded; skipping Attic push.\n'
+            printf 'No public built store paths recorded; skipping Attic main push.\n'
             exit 0
           fi
 
@@ -65,3 +87,28 @@ jobs:
           trap 'rm -rf "$attic_cfg"' EXIT
           XDG_CONFIG_HOME="$attic_cfg" attic login alexghr https://cache.alexghr.me "$ATTIC_TOKEN"
           XDG_CONFIG_HOME="$attic_cfg" attic push alexghr:main "${out_paths[@]}"
+
+      - name: Push unfree outputs to Attic (private)
+        if: ${{ (forgejo.event_name == 'push' || forgejo.event_name == 'workflow_dispatch') && forgejo.ref == 'refs/heads/main' }}
+        shell: bash
+        env:
+          ATTIC_PRIVATE_TOKEN: ${{ secrets.ATTIC_PRIVATE_TOKEN }}
+          PATHS_FILE: ${{ steps.build.outputs.private_paths_file }}
+        run: |
+          set -euo pipefail
+
+          if [[ -z "${ATTIC_PRIVATE_TOKEN:-}" ]]; then
+            printf 'ATTIC_PRIVATE_TOKEN not set; skipping Attic private push.\n'
+            exit 0
+          fi
+
+          mapfile -t out_paths < "$PATHS_FILE"
+          if [[ "${#out_paths[@]}" -eq 0 ]]; then
+            printf 'No private built store paths recorded; skipping Attic private push.\n'
+            exit 0
+          fi
+
+          attic_cfg="$(mktemp -d "${RUNNER_TEMP:-/tmp}/attic-config.XXXXXX")"
+          trap 'rm -rf "$attic_cfg"' EXIT
+          XDG_CONFIG_HOME="$attic_cfg" attic login alexghr https://cache.alexghr.me "$ATTIC_PRIVATE_TOKEN"
+          XDG_CONFIG_HOME="$attic_cfg" attic push alexghr:private "${out_paths[@]}"
